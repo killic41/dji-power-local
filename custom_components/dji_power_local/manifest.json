@@ -1,0 +1,20 @@
+{
+  "domain": "dji_power_local",
+  "name": "DJI Power Local",
+  "bluetooth": [
+    {"manufacturer_id": 2218, "manufacturer_data_start": [145], "connectable": true},
+    {"manufacturer_id": 2218, "manufacturer_data_start": [148], "connectable": true},
+    {"manufacturer_id": 2218, "manufacturer_data_start": [151], "connectable": true},
+    {"manufacturer_id": 2218, "manufacturer_data_start": [152], "connectable": true},
+    {"manufacturer_id": 2218, "manufacturer_data_start": [158], "connectable": true}
+  ],
+  "codeowners": ["@killic41"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/killic41/dji-power-local",
+  "issue_tracker": "https://github.com/killic41/dji-power-local/issues",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "requirements": ["bleak-retry-connector>=3.5.0"],
+  "version": "0.1.0"
+}

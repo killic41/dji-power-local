@@ -1,0 +1,36 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Choisir une station DJI Power",
+        "description": "Stations détectées en Bluetooth et stations déjà configurées dans l'intégration DJI Power BLE.",
+        "data": {"address": "Station"}
+      },
+      "manual": {
+        "title": "Adresse Bluetooth",
+        "data": {"address": "Adresse MAC (AA:BB:CC:DD:EE:FF)", "model_code": "Modèle"}
+      },
+      "pair_key": {
+        "title": "Clé d'appairage",
+        "description": "Station {model} ({address}).\nClé trouvée dans DJI Power BLE : {legacy}.\n\nUne station n'accepte qu'une seule connexion Bluetooth : désactive l'entrée DJI Power BLE de cette station et ferme l'app DJI Home avant de valider.",
+        "data": {
+          "name": "Nom",
+          "pair_key": "Clé d'appairage (32 caractères)",
+          "skip_test": "Enregistrer même si la station est injoignable"
+        }
+      }
+    },
+    "error": {
+      "invalid_pair_key": "La clé doit faire 32 caractères hexadécimaux.",
+      "invalid_address": "Adresse MAC invalide.",
+      "invalid_auth": "La station a refusé la clé. Vérifie-la, ou éteins puis rallume la station.",
+      "cannot_connect": "Connexion impossible. Ferme DJI Home et désactive l'autre intégration pour cette station.",
+      "not_reachable": "Station introuvable en Bluetooth. Coche « Enregistrer même si… » pour l'ajouter quand même."
+    },
+    "abort": {
+      "already_configured": "Cette station est déjà configurée.",
+      "not_supported": "Appareil DJI non pris en charge."
+    }
+  }
+}
