@@ -344,6 +344,8 @@ def parse_osd(host: dict) -> dict[str, object]:
         out["output_w"] = power["output"]
     if "input" in power:
         out["input_w"] = power["input"]
+    if isinstance(interfaces := power.get("interfaces"), list):
+        out.update(_parse_interfaces(interfaces))
     # Same fields as the Bluetooth 0x3020 record: time_type 1 = recharging.
     time_type = battery.get("time_type")
     if time_type is not None:
@@ -359,6 +361,39 @@ def parse_osd(host: dict) -> dict[str, object]:
         out["recharge_time_min"] = minutes if recharging else None
         out["remaining_time_min"] = None if recharging else minutes
     return out
+
+
+# Port groups, same numbering as the Bluetooth 0x3032 record.
+GROUP_POWER_IN = 1
+GROUP_AC = 2
+GROUP_USB = 3
+GROUP_SDC = 4
+GROUP_CAR = 5
+GROUP_XT60 = 6
+
+
+def _parse_interfaces(interfaces: list) -> dict[str, object]:
+    """``power_info.interfaces`` → per-port-type watts (absent group = 0 W)."""
+    out_by_group: dict[int, int] = {}
+    in_by_group: dict[int, int] = {}
+    for group in interfaces:
+        if not isinstance(group, dict):
+            continue
+        group_type = group.get("group_type")
+        for port in group.get("list") or []:
+            if not isinstance(port, dict):
+                continue
+            out_by_group[group_type] = out_by_group.get(group_type, 0) + (port.get("output") or 0)
+            in_by_group[group_type] = in_by_group.get(group_type, 0) + (port.get("input") or 0)
+    return {
+        "ac_output_w": out_by_group.get(GROUP_AC, 0),
+        "usb_output_w": out_by_group.get(GROUP_USB, 0),
+        "dc_output_w": sum(
+            out_by_group.get(g, 0) for g in (GROUP_USB, GROUP_CAR, GROUP_XT60)
+        ),
+        "ac_input_w": in_by_group.get(GROUP_POWER_IN, 0),
+        "sdc_input_w": in_by_group.get(GROUP_SDC, 0),
+    }
 
 
 def parse_state(host: dict) -> dict[str, object]:

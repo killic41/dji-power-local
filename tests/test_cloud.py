@@ -70,6 +70,23 @@ def test_parse_osd_discharging_and_charging():
     assert c.parse_osd({"power_info": {"input": 0}}) == {"input_w": 0, "charging": False}
 
 
+def test_parse_osd_interfaces():
+    # Payload captured from a DJI Power 2000 on mains (AC in, AC out).
+    out = c.parse_osd({"power_info": {"output": 292, "input": 311, "interfaces": [
+        {"group_type": 1, "list": [{"seq": 1, "type": 1, "sw": 0, "output": 0, "input": 311}]},
+        {"group_type": 2, "list": [{"seq": 1, "type": 2, "sw": 0, "output": 292, "input": 0}]},
+        {"group_type": 3, "list": [{"seq": 1, "type": 3, "sw": 0, "output": 12, "input": 0},
+                                   {"seq": 2, "type": 3, "sw": 0, "output": 5, "input": 0}]},
+        {"group_type": 5, "list": [{"seq": 1, "output": 30}]},
+        "junk",
+    ]}})
+    assert out["ac_input_w"] == 311 and out["ac_output_w"] == 292
+    assert out["usb_output_w"] == 17 and out["dc_output_w"] == 47
+    assert out["sdc_input_w"] == 0
+    # Without interfaces, the per-port keys are left untouched.
+    assert "ac_output_w" not in c.parse_osd({"power_info": {"output": 1}})
+
+
 def test_parse_state():
     state = c.parse_state(
         {"base_info": {"data": {"firm_ver": "01.00.1500"}},
@@ -124,7 +141,8 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
         await hass.async_block_till_done()
         account = entry.runtime_data
         assert registry.async_get(orphan.entity_id) is None
-        assert hass.states.get("sensor.station_cloud_sortie_ac") is None
+        assert hass.states.get("sensor.station_cloud_entree_solaire") is None
+        assert hass.states.get("sensor.station_cloud_sortie_ac") is not None
         assert hass.states.get("sensor.station_cloud_temps_de_recharge") is not None
 
         # Before MQTT is up, the station is unavailable but explains why.
@@ -137,7 +155,8 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
             "method": "device_osd",
             "data": {"host": {"battery": {"charge_pct": 8150, "temp": 2300,
                                           "remain_time": 600, "time_type": 2},
-                              "power_info": {"output": 230, "input": 0}}},
+                              "power_info": {"output": 230, "input": 0, "interfaces": [
+                                  {"group_type": 2, "list": [{"output": 230, "input": 0}]}]}}},
         }).encode()
         account._handle_message(c.property_topic(SN), payload)
         account._handle_message("forward/dy/thing/product/UNKNOWN/property", payload)
@@ -146,6 +165,8 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
 
         assert hass.states.get("sensor.station_cloud_batterie").state == "81.5"
         assert hass.states.get("sensor.station_cloud_puissance_de_sortie").state == "230"
+        assert hass.states.get("sensor.station_cloud_sortie_ac").state == "230"
+        assert hass.states.get("sensor.station_cloud_entree_secteur").state == "0"
         assert hass.states.get("sensor.station_cloud_firmware").state == "01.00.1500"
         assert hass.states.get("binary_sensor.station_cloud_sortie_ac_activee").state == "on"
         assert hass.states.get("sensor.station_cloud_etat_de_la_connexion").state == "Connectée"

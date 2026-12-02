@@ -37,6 +37,7 @@ class CloudStation:
         "battery", "input_w", "output_w", "remaining_time_min", "recharge_time_min",
         "temperature", "charge_limit", "firmware", "charging", "ac_enabled",
         "connection_status", "connected",
+        "ac_output_w", "dc_output_w", "usb_output_w", "ac_input_w", "sdc_input_w",
     })
 
     def __init__(self, account: CloudAccountManager, device: c.CloudDevice) -> None:
@@ -51,7 +52,7 @@ class CloudStation:
         self._last_data = 0.0
         self._last_publish = 0.0
         self._pending: CALLBACK_TYPE | None = None
-        self._logged_payload = False
+        self._logged_methods: set[str] = set()
 
     @property
     def model_name(self) -> str:
@@ -94,13 +95,14 @@ class CloudStation:
 
     @callback
     def log_payload_once(self, method: str, host: dict) -> None:
-        if not self._logged_payload:
-            self._logged_payload = True
-            _LOGGER.debug("%s: first %s fields: %s", self.sn, method, sorted(host))
-            _LOGGER.debug(
-                "%s: battery=%s power_info=%s", self.sn,
-                host.get("battery"), host.get("power_info"),
-            )
+        """Debug log: the first full payload of each message type."""
+        if method in self._logged_methods or not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        self._logged_methods.add(method)
+        _LOGGER.debug(
+            "%s: first %s payload: %s", self.sn, method,
+            json.dumps(host, ensure_ascii=False, sort_keys=True),
+        )
 
     @callback
     def schedule_publish(self) -> None:

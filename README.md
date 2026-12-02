@@ -25,7 +25,8 @@ cloud) et [sleikang/dji_power_ble](https://github.com/sleikang/dji_power_ble).
 | --- | --- | --- |
 | Batterie (%) | ✓ | ✓ |
 | Puissance d'entrée / de sortie | ✓ | ✓ |
-| Sorties AC, DC, USB ; entrées secteur, solaire, SDC | ✓ | — |
+| Sorties AC, DC, USB ; entrées secteur, SDC | ✓ | ✓ |
+| Entrée solaire (détail de l'accessoire SDC) | ✓ | — |
 | Autonomie restante / Temps de recharge | ✓ | ✓ |
 | Température batterie | ✓ | ✓ |
 | En charge, Sortie AC activée | ✓ | ✓ |
