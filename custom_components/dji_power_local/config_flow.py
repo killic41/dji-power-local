@@ -15,10 +15,6 @@ from homeassistant.const import CONF_ADDRESS, CONF_NAME, CONF_PASSWORD
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
-    SelectOptionDict,
-    SelectSelector,
-    SelectSelectorConfig,
-    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -129,20 +125,12 @@ class DjiPowerLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             self._name = label.split(" (")[0]
             return await self.async_step_pair_key()
 
-        options = [
-            SelectOptionDict(value=mac, label=label)
-            for mac, (_a, _c, label) in choices.items()
-        ]
-        options.append(SelectOptionDict(value="manual", label="Saisir l'adresse à la main"))
+        # A plain vol.In list: the list-mode selector rendered without labels.
+        options = {mac: label for mac, (_a, _c, label) in choices.items()}
+        options["manual"] = "Saisir l'adresse à la main"
         return self.async_show_form(
             step_id="ble",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_ADDRESS): SelectSelector(
-                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
-                    )
-                }
-            ),
+            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): vol.In(options)}),
         )
 
     async def async_step_manual(
@@ -165,13 +153,8 @@ class DjiPowerLocalConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_ADDRESS): str,
-                    vol.Required(CONF_MODEL_CODE, default=str(0x97)): SelectSelector(
-                        SelectSelectorConfig(
-                            options=[
-                                SelectOptionDict(value=str(code), label=name)
-                                for code, name in p.MODELS.items()
-                            ]
-                        )
+                    vol.Required(CONF_MODEL_CODE, default=str(0x97)): vol.In(
+                        {str(code): name for code, name in p.MODELS.items()}
                     ),
                 }
             ),
