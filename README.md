@@ -1,7 +1,7 @@
 # DJI Power Local
 
 Intégration Home Assistant qui lit les stations **DJI Power** (1000, 1000 V2, 1000 Mini,
-2000, Auro 2000 Elite). Elle est en lecture seule et propose deux modes :
+2000, Auro 2000 Elite). Elle propose deux modes :
 
 | | **Cloud DJI** | **Bluetooth local** |
 | --- | --- | --- |
@@ -35,6 +35,16 @@ cloud) et [sleikang/dji_power_ble](https://github.com/sleikang/dji_power_ble).
 | Diagnostic : cycles, capacité, limite de décharge, cloud DJI, maintenance | ✓ | — |
 | **État de la connexion** (dit pourquoi une station est injoignable) | ✓ | ✓ |
 | Connectée (on/off, pour les cartes et automatisations) | ✓ | ✓ |
+| **Commandes** : interrupteurs des sorties (AC, DC, USB), lampe | — | ✓ |
+
+### Commandes (mode cloud)
+
+Les interrupteurs de sortie et la lampe passent par l'API de réglages de DJI Home :
+l'intégration relit les réglages de la station, change un seul champ, renvoie le
+tout, puis relit pour vérifier. DJI répond souvent « délai dépassé » alors que le
+changement est appliqué ; seule la relecture compte. Si la station n'a pas appliqué
+la commande, Home Assistant affiche une erreur. Le mode Bluetooth reste en lecture
+seule.
 
 ## Installation
 

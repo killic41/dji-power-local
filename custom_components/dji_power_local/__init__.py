@@ -10,7 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from .entity import supports
 from .const import CONF_MODE, CONF_MODEL_CODE, CONF_PAIR_KEY, MODE_CLOUD
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.LIGHT]
 
 type DjiPowerConfigEntry = ConfigEntry
 

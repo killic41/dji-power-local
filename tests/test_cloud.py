@@ -93,7 +93,39 @@ def test_parse_state():
          "power_sw": {"data": [{"type": 4, "seq": 1, "sw": 1}, {"type": 2, "seq": 1, "sw": 2}]},
          "charge_limit": {"data": {"chg_up": 90}}}
     )
-    assert state == {"firmware": "01.00.1500", "ac_enabled": False, "charge_limit": 90}
+    assert state == {
+        "firmware": "01.00.1500", "ac_enabled": False, "charge_limit": 90,
+        "port_4_1": True, "port_2_1": False,
+    }
+
+
+SETTINGS = {
+    "base_info": {"data": {"firm_ver": "01.00.1500"}},
+    "power_sw": {"data": [
+        {"type": 2, "seq": 1, "sw": 1},
+        {"type": 4, "seq": 1, "sw": 2},
+        {"type": 4, "seq": 2, "sw": 1},
+    ]},
+    "light": {"data": {"state": 1, "pwm_v": 0, "pwm_low": 10}},
+}
+
+
+def test_ports_and_setters():
+    assert c.ports(SETTINGS) == [
+        (2, 1, "Sortie AC"), (4, 1, "Sortie USB-C 1"), (4, 2, "Sortie USB-C 2"),
+    ]
+    assert c.ports({}) == []
+    import copy
+    s = copy.deepcopy(SETTINGS)
+    c.set_port(s, 2, 1, False)
+    assert s["power_sw"]["data"][0]["sw"] == c.PORT_OFF
+    assert s["power_sw"]["data"][1:] == SETTINGS["power_sw"]["data"][1:]
+    c.set_light(s, c.LIGHT_ON)
+    assert s["light"]["data"]["state"] == 2 and s["light"]["data"]["pwm_v"] == 100
+    c.set_light(s, c.LIGHT_ON, 3)
+    assert s["light"]["data"]["pwm_v"] == 10
+    state = c.parse_state(s)
+    assert state["light_state"] == 2 and state["port_2_1"] is False
 
 
 def test_topics():
@@ -127,12 +159,23 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
         "sensor", DOMAIN, f"{SN}_cycle_count", config_entry=entry
     )
     base = "custom_components.dji_power_local.cloud_manager"
+    import copy
+    stored = copy.deepcopy(SETTINGS)
+    applied = {"ok": True}
+
+    async def get_settings(self, sn):
+        return copy.deepcopy(stored)
+
+    async def put_settings(self, sn, settings):
+        if applied["ok"]:
+            stored.clear()
+            stored.update(copy.deepcopy(settings))
+        return c.DEVICE_TIMEOUT_CODE
     with (
         patch.object(c.DjiCloud, "list_devices", AsyncMock(return_value=DEVICES)),
-        patch.object(c.DjiCloud, "get_settings", AsyncMock(return_value={
-            "base_info": {"data": {"firm_ver": "01.00.1500"}},
-            "power_sw": {"data": [{"type": 2, "seq": 1, "sw": 1}]},
-        })),
+        patch.object(c.DjiCloud, "get_settings", get_settings),
+        patch.object(c.DjiCloud, "put_settings", put_settings),
+        patch(f"{base}.VERIFY_DELAY", 0),
         patch(f"{base}.CloudAccountManager._mqtt_loop", AsyncMock()),
         patch(f"{base}.CloudAccountManager._poll_loop", AsyncMock()),
         patch(f"{base}.PUBLISH_INTERVAL", 0),
@@ -171,6 +214,32 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
         assert hass.states.get("binary_sensor.station_cloud_sortie_ac_activee").state == "on"
         assert hass.states.get("sensor.station_cloud_etat_de_la_connexion").state == "Connectée"
         assert hass.states.get("binary_sensor.station_cloud_connectee").state == "on"
+
+        # Output switches and lamp come from the settings object.
+        assert hass.states.get("switch.station_cloud_sortie_ac").state == "on"
+        assert hass.states.get("switch.station_cloud_sortie_usb_c_1").state == "off"
+        assert hass.states.get("light.station_cloud_lampe").state == "off"
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": "switch.station_cloud_sortie_ac"},
+            blocking=True,
+        )
+        assert stored["power_sw"]["data"][0]["sw"] == c.PORT_OFF
+        await hass.async_block_till_done()
+        await hass.services.async_call(
+            "light", "turn_on",
+            {"entity_id": "light.station_cloud_lampe", "brightness": 128}, blocking=True,
+        )
+        assert stored["light"]["data"] == {"state": 2, "pwm_v": 50, "pwm_low": 10}
+
+        # A change the station ignores is reported as an error.
+        from homeassistant.exceptions import HomeAssistantError
+        applied["ok"] = False
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                "switch", "turn_on", {"entity_id": "switch.station_cloud_sortie_ac"},
+                blocking=True,
+            )
+        assert registry.async_get("switch.station_cloud_sortie_ac") is not None
 
         # Token expiry starts a reauth flow.
         account._auth_failed(c.CloudAuthError("expired"))

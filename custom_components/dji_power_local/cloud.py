@@ -39,6 +39,15 @@ TWO_FACTOR_CODES = frozenset({553, 556})
 RATE_LIMIT_CODES = frozenset({508, 554})
 CAPTCHA_ERROR_CODES = frozenset({523, 524, 601, 604, 605})
 TOKEN_EXPIRED_CODES = frozenset({121010, 121011})
+# DJI often answers "device response timeout" although the change is applied.
+DEVICE_TIMEOUT_CODE = 121804
+
+# settings.power_sw: 1 = on, 2 = off (meinmotion/dji-power, core/model.py).
+PORT_ON, PORT_OFF = 1, 2
+PORT_NAMES = {1: "DC principale", 2: "AC", 3: "USB-A", 4: "USB-C", 5: "SDC",
+              6: "DC voiture", 7: "XT60"}
+# settings.light.state: 1 = off, 2 = on (brightness pwm_v 10-100 %), 3 = SOS.
+LIGHT_OFF, LIGHT_ON, LIGHT_SOS = 1, 2, 3
 
 
 class CloudError(Exception):
@@ -292,6 +301,30 @@ class DjiCloud:
         data = body.get("data")
         return data if isinstance(data, dict) else {}
 
+    async def put_settings(self, sn: str, settings: dict) -> int | None:
+        """Send the WHOLE settings object back (DJI refuses partial ones).
+
+        Returns DJI's result code; the caller reads the settings again to know
+        whether the station applied the change.
+        """
+        host = self.host or HOME_API_HOSTS[0]
+        try:
+            async with self._session.put(
+                host + SETTINGS_PATH.format(sn=sn),
+                headers=self._home_headers(),
+                json={"double_check": False, "param": settings},
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                if resp.status in (401, 403):
+                    raise CloudAuthError("jeton DJI refusé", resp.status)
+                body = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise CloudError("API DJI injoignable (réglages)") from err
+        code = _result_code(body)
+        if code in TOKEN_EXPIRED_CODES:
+            raise CloudAuthError("jeton DJI expiré", code)
+        return code
+
 
 # --------------------------------------------------------------------------- #
 # Parsing
@@ -411,10 +444,51 @@ def parse_state(host: dict) -> dict[str, object]:
             out["wireless_firmware"] = info["wireless_firm_ver"]
     if isinstance(switches := section("power_sw"), list):
         for row in switches:
-            if isinstance(row, dict) and row.get("type") == 2:
-                out["ac_enabled"] = row.get("sw") == 1
-                break
+            if not isinstance(row, dict):
+                continue
+            on = row.get("sw") == PORT_ON
+            out[port_key(row.get("type"), row.get("seq"))] = on
+            if row.get("type") == 2 and "ac_enabled" not in out:
+                out["ac_enabled"] = on
+    if isinstance(light := section("light"), dict) and "state" in light:
+        out["light_state"] = light["state"]
+        out["light_pct"] = light.get("pwm_v")
     if isinstance(limits := section("charge_limit"), dict):
         if "chg_up" in limits:
             out["charge_limit"] = limits["chg_up"]
     return out
+
+
+def port_key(ptype: object, seq: object) -> str:
+    return f"port_{ptype}_{seq}"
+
+
+def ports(settings: dict) -> list[tuple[int, int, str]]:
+    """Switchable outputs listed in the settings: (type, seq, French name)."""
+    rows = (settings.get("power_sw") or {}).get("data")
+    if not isinstance(rows, list):
+        return []
+    rows = [r for r in rows if isinstance(r, dict) and "type" in r and "seq" in r]
+    out = []
+    for row in rows:
+        ptype, seq = row["type"], row["seq"]
+        name = f"Sortie {PORT_NAMES.get(ptype, f'type {ptype}')}"
+        if sum(r["type"] == ptype for r in rows) > 1:
+            name += f" {seq}"
+        out.append((ptype, seq, name))
+    return out
+
+
+def set_port(settings: dict, ptype: int, seq: int, on: bool) -> None:
+    for row in settings["power_sw"]["data"]:
+        if row.get("type") == ptype and row.get("seq") == seq:
+            row["sw"] = PORT_ON if on else PORT_OFF
+
+
+def set_light(settings: dict, state: int, pct: int | None = None) -> None:
+    light = settings["light"]["data"]
+    light["state"] = state
+    if pct is not None:
+        light["pwm_v"] = max(int(light.get("pwm_low") or 10), min(100, int(pct)))
+    elif state == LIGHT_ON and (light.get("pwm_v") or 0) < 10:
+        light["pwm_v"] = 100

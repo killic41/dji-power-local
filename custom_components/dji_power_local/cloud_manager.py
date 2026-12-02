@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import copy
 import json
 import logging
 import ssl
@@ -13,7 +14,11 @@ import paho.mqtt.client as mqtt
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.ssl import get_default_context, get_default_no_verify_context
@@ -27,6 +32,7 @@ PUBLISH_INTERVAL = 5  # seconds; DJI pushes about once per second
 STALE_AFTER = 300  # seconds without data before a station is unavailable
 SETTINGS_INTERVAL = 300
 DEVICE_LIST_INTERVAL = 600
+VERIFY_DELAY = 1.5  # seconds before reading the settings back after a change
 
 
 class CloudStation:
@@ -38,7 +44,10 @@ class CloudStation:
         "temperature", "charge_limit", "firmware", "charging", "ac_enabled",
         "connection_status", "connected",
         "ac_output_w", "dc_output_w", "usb_output_w", "ac_input_w", "sdc_input_w",
+        "light",
     })
+    # Keys built from the settings object (one per output).
+    supported_prefixes = ("port_",)
 
     def __init__(self, account: CloudAccountManager, device: c.CloudDevice) -> None:
         self.account = account
@@ -53,6 +62,8 @@ class CloudStation:
         self._last_publish = 0.0
         self._pending: CALLBACK_TYPE | None = None
         self._logged_methods: set[str] = set()
+        self.settings: dict = {}
+        self._write_lock = asyncio.Lock()
 
     @property
     def model_name(self) -> str:
@@ -103,6 +114,40 @@ class CloudStation:
             "%s: first %s payload: %s", self.sn, method,
             json.dumps(host, ensure_ascii=False, sort_keys=True),
         )
+
+    @callback
+    def set_settings(self, settings: dict) -> None:
+        if settings and not self.settings and _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "%s: settings: %s", self.sn,
+                json.dumps(settings, ensure_ascii=False, sort_keys=True),
+            )
+        self.settings = settings
+        self.update(c.parse_state(settings), live=False)
+
+    async def async_change_settings(
+        self, mutate: Callable[[dict], None], check: Callable[[dict], bool]
+    ) -> None:
+        """Read-modify-write of the whole settings object, then read it back."""
+        cloud = self.account.cloud
+        async with self._write_lock:
+            try:
+                fresh = await cloud.get_settings(self.sn)
+                wanted = copy.deepcopy(fresh)
+                mutate(wanted)
+                code = await cloud.put_settings(self.sn, wanted)
+                await asyncio.sleep(VERIFY_DELAY)
+                after = await cloud.get_settings(self.sn)
+            except c.CloudAuthError as err:
+                self.account._auth_failed(err)
+                raise HomeAssistantError("jeton DJI expiré : reconnecte le compte") from err
+            except (c.CloudError, KeyError, TypeError) as err:
+                raise HomeAssistantError(f"réglage DJI impossible : {err}") from err
+            self.set_settings(after)
+            if not check(after):
+                raise HomeAssistantError(
+                    f"la station n'a pas appliqué le réglage (code DJI {code})"
+                )
 
     @callback
     def schedule_publish(self) -> None:
@@ -211,7 +256,7 @@ class CloudAccountManager:
             except c.CloudError as err:
                 _LOGGER.debug("%s: settings read failed: %s", station.sn, err)
                 continue
-            station.update(c.parse_state(settings), live=False)
+            station.set_settings(settings)
 
     async def _refresh_devices(self) -> None:
         for device in await self.cloud.list_devices():

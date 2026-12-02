@@ -40,4 +40,6 @@ class DjiPowerEntity(Entity):
 def supports(source, key: str) -> bool:
     """Cloud stations only report part of what Bluetooth gives."""
     keys = getattr(source, "supported_keys", None)
-    return keys is None or key in keys
+    if keys is None or key in keys:
+        return True
+    return key.startswith(getattr(source, "supported_prefixes", ()) or ("\0",))
