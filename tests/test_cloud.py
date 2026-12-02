@@ -103,6 +103,12 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
               CONF_CLOUD_HOST: c.HOME_API_HOSTS[0]},
     )
     entry.add_to_hass(hass)
+    # An entity left by an earlier version that the cloud never fills.
+    from homeassistant.helpers import entity_registry as er
+    registry = er.async_get(hass)
+    orphan = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{SN}_cycle_count", config_entry=entry
+    )
     base = "custom_components.dji_power_local.cloud_manager"
     with (
         patch.object(c.DjiCloud, "list_devices", AsyncMock(return_value=DEVICES)),
@@ -117,6 +123,9 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         account = entry.runtime_data
+        assert registry.async_get(orphan.entity_id) is None
+        assert hass.states.get("sensor.station_cloud_sortie_ac") is None
+        assert hass.states.get("sensor.station_cloud_temps_de_recharge") is not None
 
         # Before MQTT is up, the station is unavailable but explains why.
         assert hass.states.get("sensor.station_cloud_batterie").state == "unavailable"

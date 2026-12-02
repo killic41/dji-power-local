@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DjiPowerConfigEntry
-from .entity import DjiPowerEntity
+from .entity import DjiPowerEntity, supports
 
 BINARY_SENSORS = (
     BinarySensorEntityDescription(
@@ -45,7 +45,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     for source in entry.runtime_data.sources:
-        async_add_entities(DjiBinarySensor(source, d) for d in BINARY_SENSORS)
+        async_add_entities(
+            DjiBinarySensor(source, d) for d in BINARY_SENSORS if supports(source, d.key)
+        )
 
 
 class DjiBinarySensor(DjiPowerEntity, BinarySensorEntity):

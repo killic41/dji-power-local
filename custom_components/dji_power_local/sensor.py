@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DjiPowerConfigEntry
-from .entity import DjiPowerEntity
+from .entity import DjiPowerEntity, supports
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -136,7 +136,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     for source in entry.runtime_data.sources:
-        async_add_entities(DjiSensor(source, d) for d in SENSORS)
+        async_add_entities(DjiSensor(source, d) for d in SENSORS if supports(source, d.key))
         async_add_entities([ConnectionStatusSensor(source)])
         _track_expansion_packs(entry, source, async_add_entities)
 

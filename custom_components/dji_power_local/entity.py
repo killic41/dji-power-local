@@ -35,3 +35,9 @@ class DjiPowerEntity(Entity):
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.manager.add_listener(self.async_write_ha_state))
+
+
+def supports(source, key: str) -> bool:
+    """Cloud stations only report part of what Bluetooth gives."""
+    keys = getattr(source, "supported_keys", None)
+    return keys is None or key in keys

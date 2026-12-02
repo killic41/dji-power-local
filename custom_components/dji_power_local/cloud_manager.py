@@ -32,6 +32,13 @@ DEVICE_LIST_INTERVAL = 600
 class CloudStation:
     """One station seen through the account; same interface as StationManager."""
 
+    # What device_osd / device_state carry; other entities are not created.
+    supported_keys = frozenset({
+        "battery", "input_w", "output_w", "remaining_time_min", "recharge_time_min",
+        "temperature", "charge_limit", "firmware", "charging", "ac_enabled",
+        "connection_status",
+    })
+
     def __init__(self, account: CloudAccountManager, device: c.CloudDevice) -> None:
         self.account = account
         self.sn = device.sn
@@ -90,6 +97,10 @@ class CloudStation:
         if not self._logged_payload:
             self._logged_payload = True
             _LOGGER.debug("%s: first %s fields: %s", self.sn, method, sorted(host))
+            _LOGGER.debug(
+                "%s: battery=%s power_info=%s", self.sn,
+                host.get("battery"), host.get("power_info"),
+            )
 
     @callback
     def schedule_publish(self) -> None:
