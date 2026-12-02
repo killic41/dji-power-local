@@ -127,6 +127,7 @@ async def test_setup_creates_entities(hass: HomeAssistant) -> None:
         entry.runtime_data._set_error("connexion perdue")
         await hass.async_block_till_done()
         assert hass.states.get("sensor.station_test_batterie").state == "unavailable"
+        assert hass.states.get("binary_sensor.station_test_connectee").state == "off"
         assert hass.states.get("sensor.station_test_etat_de_la_connexion").state == "connexion perdue"
 
         assert await hass.config_entries.async_unload(entry.entry_id)

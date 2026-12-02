@@ -130,6 +130,7 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
         # Before MQTT is up, the station is unavailable but explains why.
         assert hass.states.get("sensor.station_cloud_batterie").state == "unavailable"
         assert hass.states.get("sensor.station_cloud_firmware").state == "unavailable"
+        assert hass.states.get("binary_sensor.station_cloud_connectee").state == "off"
 
         account._set_connected(True)
         payload = json.dumps({
@@ -148,6 +149,7 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
         assert hass.states.get("sensor.station_cloud_firmware").state == "01.00.1500"
         assert hass.states.get("binary_sensor.station_cloud_sortie_ac_activee").state == "on"
         assert hass.states.get("sensor.station_cloud_etat_de_la_connexion").state == "Connectée"
+        assert hass.states.get("binary_sensor.station_cloud_connectee").state == "on"
 
         # Token expiry starts a reauth flow.
         account._auth_failed(c.CloudAuthError("expired"))

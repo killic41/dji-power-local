@@ -36,7 +36,7 @@ class CloudStation:
     supported_keys = frozenset({
         "battery", "input_w", "output_w", "remaining_time_min", "recharge_time_min",
         "temperature", "charge_limit", "firmware", "charging", "ac_enabled",
-        "connection_status",
+        "connection_status", "connected",
     })
 
     def __init__(self, account: CloudAccountManager, device: c.CloudDevice) -> None:

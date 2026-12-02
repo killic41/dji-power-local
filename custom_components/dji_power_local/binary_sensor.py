@@ -48,6 +48,7 @@ async def async_setup_entry(
         async_add_entities(
             DjiBinarySensor(source, d) for d in BINARY_SENSORS if supports(source, d.key)
         )
+        async_add_entities([ConnectedBinarySensor(source)])
 
 
 class DjiBinarySensor(DjiPowerEntity, BinarySensorEntity):
@@ -55,3 +56,25 @@ class DjiBinarySensor(DjiPowerEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         value = self.manager.data.get(self.entity_description.key)
         return None if value is None else bool(value)
+
+
+class ConnectedBinarySensor(DjiPowerEntity, BinarySensorEntity):
+    """On while the station sends data (Bluetooth link or DJI cloud); always available."""
+
+    def __init__(self, source) -> None:
+        super().__init__(
+            source,
+            BinarySensorEntityDescription(
+                key="connected",
+                name="Connectée",
+                device_class=BinarySensorDeviceClass.CONNECTIVITY,
+            ),
+        )
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.manager.available)

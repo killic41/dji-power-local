@@ -33,6 +33,7 @@ cloud) et [sleikang/dji_power_ble](https://github.com/sleikang/dji_power_ble).
 | Diagnostic : firmware, limite de charge | ✓ | ✓ |
 | Diagnostic : cycles, capacité, limite de décharge, cloud DJI, maintenance | ✓ | — |
 | **État de la connexion** (dit pourquoi une station est injoignable) | ✓ | ✓ |
+| Connectée (on/off, pour les cartes et automatisations) | ✓ | ✓ |
 
 ## Installation
 
