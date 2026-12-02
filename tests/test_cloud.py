@@ -1,0 +1,225 @@
+"""Tests for the DJI cloud mode (no network: DJI is mocked)."""
+
+from __future__ import annotations
+
+import json
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.dji_power_local import cloud as c
+from custom_components.dji_power_local.const import (
+    CONF_CLOUD_HOST,
+    CONF_EMAIL,
+    CONF_MODE,
+    CONF_TOKEN,
+    DOMAIN,
+    MODE_CLOUD,
+)
+
+SN = "TESTSN0001"
+DEVICES = [c.CloudDevice(sn=SN, name="Station Cloud", online=True)]
+EMAIL = "someone@example.com"
+
+
+@pytest.fixture(autouse=True)
+def _custom(enable_custom_integrations, hass: HomeAssistant):
+    hass.config.components.add("bluetooth_adapters")
+    hass.config.components.add("bluetooth")
+    yield
+
+
+# ------------------------------------------------------------------ parsing
+
+
+def test_parse_device_list():
+    data = {
+        "dy_devices": [
+            {"base_info": {"sn": SN, "name": "Power 2000", "online_status": 1},
+             "pair_info": {"pair_key": "ab" * 16}},
+            {"base_info": {"name": "no sn"}},
+        ]
+    }
+    devices = c.parse_device_list(data)
+    assert [(d.sn, d.name, d.online, d.pair_key) for d in devices] == [
+        (SN, "Power 2000", True, "ab" * 16)
+    ]
+
+
+def test_parse_osd_discharging_and_charging():
+    discharging = c.parse_osd(
+        {"battery": {"charge_pct": 4710, "temp": 2510, "remain_time": 300, "time_type": 2},
+         "power_info": {"output": 120, "input": 0}}
+    )
+    assert discharging == {
+        "battery": 47.1, "temperature": 25.1, "output_w": 120, "input_w": 0,
+        "charging": False, "recharge_time_min": None, "remaining_time_min": 300,
+    }
+    charging = c.parse_osd(
+        {"battery": {"charge_pct": 5000, "remain_time": 45, "time_type": 1},
+         "power_info": {"output": 0, "input": 800}}
+    )
+    assert charging["charging"] is True
+    assert charging["recharge_time_min"] == 45 and charging["remaining_time_min"] is None
+    # Older payloads without time_type fall back on input power.
+    assert c.parse_osd({"power_info": {"input": 0}}) == {"input_w": 0, "charging": False}
+
+
+def test_parse_state():
+    state = c.parse_state(
+        {"base_info": {"data": {"firm_ver": "01.00.1500"}},
+         "power_sw": {"data": [{"type": 4, "seq": 1, "sw": 1}, {"type": 2, "seq": 1, "sw": 2}]},
+         "charge_limit": {"data": {"chg_up": 90}}}
+    )
+    assert state == {"firmware": "01.00.1500", "ac_enabled": False, "charge_limit": 90}
+
+
+def test_topics():
+    assert c.property_topic(SN) == f"forward/dy/thing/product/{SN}/property"
+    assert c.sn_from_topic(c.property_topic(SN)) == SN
+    assert c.sn_from_topic("other") is None
+
+
+def test_signed_headers_are_complete():
+    headers = c._signed_headers("android-1.7.5", "dev")
+    for key in ("Sign-Mc", "Timestamp-Mc", "InvokeId-Mc", "AppId-Mc"):
+        assert headers[key]
+
+
+# --------------------------------------------------------------- HA level
+
+
+async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=f"DJI Cloud ({EMAIL})",
+        unique_id=f"cloud_{EMAIL}",
+        data={CONF_MODE: MODE_CLOUD, CONF_EMAIL: EMAIL, CONF_TOKEN: "tok",
+              CONF_CLOUD_HOST: c.HOME_API_HOSTS[0]},
+    )
+    entry.add_to_hass(hass)
+    base = "custom_components.dji_power_local.cloud_manager"
+    with (
+        patch.object(c.DjiCloud, "list_devices", AsyncMock(return_value=DEVICES)),
+        patch.object(c.DjiCloud, "get_settings", AsyncMock(return_value={
+            "base_info": {"data": {"firm_ver": "01.00.1500"}},
+            "power_sw": {"data": [{"type": 2, "seq": 1, "sw": 1}]},
+        })),
+        patch(f"{base}.CloudAccountManager._mqtt_loop", AsyncMock()),
+        patch(f"{base}.CloudAccountManager._poll_loop", AsyncMock()),
+        patch(f"{base}.PUBLISH_INTERVAL", 0),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        account = entry.runtime_data
+
+        # Before MQTT is up, the station is unavailable but explains why.
+        assert hass.states.get("sensor.station_cloud_batterie").state == "unavailable"
+        assert hass.states.get("sensor.station_cloud_firmware").state == "unavailable"
+
+        account._set_connected(True)
+        payload = json.dumps({
+            "method": "device_osd",
+            "data": {"host": {"battery": {"charge_pct": 8150, "temp": 2300,
+                                          "remain_time": 600, "time_type": 2},
+                              "power_info": {"output": 230, "input": 0}}},
+        }).encode()
+        account._handle_message(c.property_topic(SN), payload)
+        account._handle_message("forward/dy/thing/product/UNKNOWN/property", payload)
+        account._handle_message(c.property_topic(SN), b"not json")
+        await hass.async_block_till_done()
+
+        assert hass.states.get("sensor.station_cloud_batterie").state == "81.5"
+        assert hass.states.get("sensor.station_cloud_puissance_de_sortie").state == "230"
+        assert hass.states.get("sensor.station_cloud_firmware").state == "01.00.1500"
+        assert hass.states.get("binary_sensor.station_cloud_sortie_ac_activee").state == "on"
+        assert hass.states.get("sensor.station_cloud_etat_de_la_connexion").state == "Connectée"
+
+        # Token expiry starts a reauth flow.
+        account._auth_failed(c.CloudAuthError("expired"))
+        await hass.async_block_till_done()
+        flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+        assert any(f["context"]["source"] == "reauth" for f in flows)
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_cloud_flow_with_captcha_and_email_code(hass: HomeAssistant) -> None:
+    login = AsyncMock(side_effect=[c.CaptchaError("bad"), c.TwoFactorRequired("code"), "tok"])
+
+    async def _login(self, *args):
+        result = await login(*args)
+        self.token = result
+        self.host = None
+        return result
+
+    async def _list(self):
+        self.host = c.HOME_API_HOSTS[0]
+        return DEVICES
+
+    with (
+        patch.object(c.DjiCloud, "get_captcha", AsyncMock(return_value=("rnd", b"\x89PNG"))),
+        patch.object(c.DjiCloud, "login", _login),
+        patch.object(c.DjiCloud, "list_devices", _list),
+        patch("custom_components.dji_power_local.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "cloud"}
+        )
+        assert result["step_id"] == "cloud"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_EMAIL: EMAIL}
+        )
+        assert result["errors"] == {"password": "password_required"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_EMAIL: EMAIL, "password": "pw"}
+        )
+        assert result["step_id"] == "captcha"
+        assert "data:image/png;base64," in result["description_placeholders"]["image"]
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"captcha": "wrong"}
+        )
+        assert result["errors"] == {"captcha": "captcha_wrong"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"captcha": "abcd"}
+        )
+        assert result["errors"] == {"base": "email_code_required"}
+        assert "email_code" in {str(k) for k in result["data_schema"].schema}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"captcha": "efgh", "email_code": "123456"}
+        )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {
+        CONF_MODE: MODE_CLOUD, CONF_EMAIL: EMAIL, CONF_TOKEN: "tok",
+        CONF_CLOUD_HOST: c.HOME_API_HOSTS[0],
+    }
+    assert "pw" not in json.dumps(result["data"])
+    assert login.await_args_list[-1].args == (EMAIL, "pw", "rnd", "efgh", "123456")
+
+
+async def test_cloud_flow_with_pasted_token(hass: HomeAssistant) -> None:
+    with (
+        patch.object(c.DjiCloud, "list_devices", AsyncMock(return_value=DEVICES)),
+        patch("custom_components.dji_power_local.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "cloud"}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_EMAIL: EMAIL, CONF_TOKEN: " EU_tok "}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_TOKEN] == "EU_tok"

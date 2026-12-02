@@ -2,24 +2,42 @@
 
 from __future__ import annotations
 
+import base64
+from collections.abc import Mapping
 import logging
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import CONF_ADDRESS, CONF_NAME
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.const import CONF_ADDRESS, CONF_NAME, CONF_PASSWORD
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
+from . import cloud as c
 from . import protocol as p
-from .const import CONF_MODEL_CODE, CONF_PAIR_KEY, DOMAIN, LEGACY_DOMAIN
+from .const import (
+    CONF_CLOUD_HOST,
+    CONF_EMAIL,
+    CONF_MODE,
+    CONF_MODEL_CODE,
+    CONF_PAIR_KEY,
+    CONF_TOKEN,
+    DOMAIN,
+    LEGACY_DOMAIN,
+    MODE_BLUETOOTH,
+    MODE_CLOUD,
+)
 from .station import AuthError, DjiPowerStation, StationError
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,6 +50,11 @@ class DjiPowerLocalConfigFlow(ConfigFlow, domain=DOMAIN):
         self._address: str | None = None
         self._model_code: int | None = None
         self._name: str | None = None
+        self._cloud: c.DjiCloud | None = None
+        self._email: str | None = None
+        self._password: str | None = None
+        self._srandom: str | None = None
+        self._need_email_code = False
 
     # ---------------------------------------------------------------- helpers
 
@@ -73,6 +96,11 @@ class DjiPowerLocalConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="user", menu_options=["cloud", "ble"])
+
+    async def async_step_ble(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         configured = self._async_current_ids(include_ignore=False)
         choices: dict[str, tuple[str, int, str]] = {}
 
@@ -107,7 +135,7 @@ class DjiPowerLocalConfigFlow(ConfigFlow, domain=DOMAIN):
         ]
         options.append(SelectOptionDict(value="manual", label="Saisir l'adresse à la main"))
         return self.async_show_form(
-            step_id="user",
+            step_id="ble",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_ADDRESS): SelectSelector(
@@ -174,6 +202,7 @@ class DjiPowerLocalConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_create_entry(
                         title=name,
                         data={
+                            CONF_MODE: MODE_BLUETOOTH,
                             CONF_ADDRESS: self._address,
                             CONF_PAIR_KEY: user_input[CONF_PAIR_KEY].strip().lower(),
                             CONF_MODEL_CODE: self._model_code,
@@ -215,3 +244,146 @@ class DjiPowerLocalConfigFlow(ConfigFlow, domain=DOMAIN):
         finally:
             await station.disconnect()
         return None
+
+    # ----------------------------------------------------------------- cloud
+
+    async def async_step_cloud(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._email = user_input[CONF_EMAIL].strip()
+            self._password = user_input.get(CONF_PASSWORD) or ""
+            self._cloud = c.DjiCloud(async_get_clientsession(self.hass))
+            if token := (user_input.get(CONF_TOKEN) or "").strip():
+                self._cloud.token = token
+                return await self._async_finish_cloud()
+            if not self._password:
+                errors[CONF_PASSWORD] = "password_required"
+            else:
+                return await self.async_step_captcha()
+        return self.async_show_form(
+            step_id="cloud",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_EMAIL, default=self._email or ""): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.EMAIL, autocomplete="username")
+                    ),
+                    vol.Optional(CONF_PASSWORD): TextSelector(
+                        TextSelectorConfig(
+                            type=TextSelectorType.PASSWORD, autocomplete="current-password"
+                        )
+                    ),
+                    vol.Optional(CONF_TOKEN): str,
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_captcha(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show DJI's image captcha; the user types it (and an e-mail code if asked)."""
+        assert self._cloud is not None and self._email is not None
+        errors: dict[str, str] = {}
+        if user_input is not None and self._srandom:
+            try:
+                await self._cloud.login(
+                    self._email,
+                    self._password or "",
+                    self._srandom,
+                    user_input["captcha"],
+                    user_input.get("email_code") or None,
+                )
+            except c.TwoFactorRequired:
+                self._need_email_code = True
+                errors["base"] = "email_code_required"
+            except c.CaptchaError:
+                errors["captcha"] = "captcha_wrong"
+            except c.RateLimited:
+                errors["base"] = "rate_limited"
+            except c.CloudAuthError as err:
+                _LOGGER.debug("DJI login refused: %s (%s)", err, err.code)
+                errors["base"] = "invalid_auth"
+            except c.CloudError as err:
+                _LOGGER.debug("DJI login failed: %s", err)
+                errors["base"] = "cannot_connect"
+            else:
+                return await self._async_finish_cloud()
+
+        try:
+            self._srandom, png = await self._cloud.get_captcha()
+        except c.CloudError:
+            return self.async_abort(reason="cannot_connect")
+        image = "data:image/png;base64," + base64.b64encode(png).decode()
+        schema: dict = {vol.Required("captcha"): str}
+        if self._need_email_code:
+            schema[vol.Required("email_code")] = str
+        return self.async_show_form(
+            step_id="captcha",
+            data_schema=vol.Schema(schema),
+            description_placeholders={"image": image, "email": self._email},
+            errors=errors,
+        )
+
+    async def _async_finish_cloud(self) -> ConfigFlowResult:
+        assert self._cloud is not None and self._email is not None
+        try:
+            devices = await self._cloud.list_devices()
+        except c.CloudAuthError:
+            return self.async_show_form(
+                step_id="cloud", errors={"base": "invalid_token"},
+                data_schema=vol.Schema({vol.Required(CONF_EMAIL, default=self._email): str,
+                                        vol.Optional(CONF_PASSWORD): str,
+                                        vol.Optional(CONF_TOKEN): str}),
+            )
+        except c.CloudError:
+            return self.async_abort(reason="cannot_connect")
+        if not devices:
+            return self.async_abort(reason="no_cloud_devices")
+
+        data = {
+            CONF_MODE: MODE_CLOUD,
+            CONF_EMAIL: self._email,
+            CONF_TOKEN: self._cloud.token,
+            CONF_CLOUD_HOST: self._cloud.host,
+        }
+        if self.source == SOURCE_REAUTH:
+            return self.async_update_reload_and_abort(
+                self._get_reauth_entry(), data_updates=data
+            )
+        await self.async_set_unique_id(f"cloud_{self._email.lower()}")
+        self._abort_if_unique_id_configured(updates=data)
+        names = ", ".join(d.name for d in devices)
+        _LOGGER.info("DJI cloud account with %d station(s): %s", len(devices), names)
+        return self.async_create_entry(title=f"DJI Cloud ({self._email})", data=data)
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        self._email = entry_data.get(CONF_EMAIL)
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            self._password = user_input.get(CONF_PASSWORD) or ""
+            self._cloud = c.DjiCloud(async_get_clientsession(self.hass))
+            if token := (user_input.get(CONF_TOKEN) or "").strip():
+                self._cloud.token = token
+                return await self._async_finish_cloud()
+            if self._password:
+                return await self.async_step_captcha()
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_PASSWORD): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                    vol.Optional(CONF_TOKEN): str,
+                }
+            ),
+            description_placeholders={"email": self._email or ""},
+        )

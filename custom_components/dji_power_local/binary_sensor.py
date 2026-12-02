@@ -44,8 +44,8 @@ async def async_setup_entry(
     entry: DjiPowerConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    manager = entry.runtime_data
-    async_add_entities(DjiBinarySensor(manager, entry.title, d) for d in BINARY_SENSORS)
+    for source in entry.runtime_data.sources:
+        async_add_entities(DjiBinarySensor(source, d) for d in BINARY_SENSORS)
 
 
 class DjiBinarySensor(DjiPowerEntity, BinarySensorEntity):

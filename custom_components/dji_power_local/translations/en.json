@@ -3,6 +3,39 @@
     "flow_title": "{name}",
     "step": {
       "user": {
+        "title": "DJI Power Local",
+        "description": "Comment Home Assistant doit-il lire tes stations ?",
+        "menu_options": {
+          "cloud": "Compte DJI (cloud) : toutes les stations en Wi-Fi, sans portée Bluetooth",
+          "ble": "Bluetooth local : une station, sans Internet"
+        }
+      },
+      "cloud": {
+        "title": "Compte DJI",
+        "description": "Le compte utilisé dans l'app DJI Home. Le mot de passe sert uniquement à te connecter et n'est pas enregistré.\n\nSi tu as déjà un « member token » DJI, tu peux le coller à la place du mot de passe.",
+        "data": {
+          "email": "E-mail du compte DJI",
+          "password": "Mot de passe",
+          "token": "Member token (facultatif, avancé)"
+        }
+      },
+      "captcha": {
+        "title": "Vérification DJI",
+        "description": "Recopie les caractères de l'image (majuscules et minuscules comptent).\n\n![captcha]({image})\n\nSi DJI le demande, un code est envoyé par e-mail à {email}.",
+        "data": {
+          "captcha": "Caractères de l'image",
+          "email_code": "Code reçu par e-mail"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnecter le compte DJI",
+        "description": "Le jeton DJI de {email} a expiré. Saisis ton mot de passe (un captcha suivra), ou colle un nouveau member token.",
+        "data": {
+          "password": "Mot de passe",
+          "token": "Member token (facultatif)"
+        }
+      },
+      "ble": {
         "title": "Choisir une station DJI Power",
         "description": "Stations détectées en Bluetooth et stations déjà configurées dans l'intégration DJI Power BLE.",
         "data": {"address": "Station"}
@@ -24,13 +57,21 @@
     "error": {
       "invalid_pair_key": "La clé doit faire 32 caractères hexadécimaux.",
       "invalid_address": "Adresse MAC invalide.",
-      "invalid_auth": "La station a refusé la clé. Vérifie-la, ou éteins puis rallume la station.",
+      "invalid_auth": "DJI a refusé l'e-mail ou le mot de passe.",
       "cannot_connect": "Connexion impossible. Ferme DJI Home et désactive l'autre intégration pour cette station.",
-      "not_reachable": "Station introuvable en Bluetooth. Coche « Enregistrer même si… » pour l'ajouter quand même."
+      "not_reachable": "Station introuvable en Bluetooth. Coche « Enregistrer même si… » pour l'ajouter quand même.",
+      "password_required": "Saisis le mot de passe, ou un member token.",
+      "captcha_wrong": "Caractères incorrects, voici une nouvelle image.",
+      "email_code_required": "DJI a envoyé un code par e-mail : saisis-le avec la nouvelle image.",
+      "rate_limited": "Trop de tentatives : DJI demande d'attendre quelques minutes.",
+      "invalid_token": "Ce jeton DJI est refusé ou expiré."
     },
     "abort": {
-      "already_configured": "Cette station est déjà configurée.",
-      "not_supported": "Appareil DJI non pris en charge."
+      "already_configured": "Déjà configuré.",
+      "not_supported": "Appareil DJI non pris en charge.",
+      "cannot_connect": "Les serveurs DJI ne répondent pas. Réessaie plus tard.",
+      "no_cloud_devices": "Aucune station DJI Power n'est liée à ce compte.",
+      "reauth_successful": "Compte DJI reconnecté."
     }
   }
 }

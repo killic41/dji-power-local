@@ -24,7 +24,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DjiPowerConfigEntry
 from .entity import DjiPowerEntity
-from .manager import StationManager
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -136,25 +135,28 @@ async def async_setup_entry(
     entry: DjiPowerConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    manager = entry.runtime_data
-    async_add_entities(DjiSensor(manager, entry.title, d) for d in SENSORS)
-    async_add_entities([ConnectionStatusSensor(manager, entry.title)])
+    for source in entry.runtime_data.sources:
+        async_add_entities(DjiSensor(source, d) for d in SENSORS)
+        async_add_entities([ConnectionStatusSensor(source)])
+        _track_expansion_packs(entry, source, async_add_entities)
 
-    # Expansion batteries appear once the station has reported them.
+
+def _track_expansion_packs(entry, source, async_add_entities) -> None:
+    """Expansion batteries appear once the station has reported them."""
     known: set[str] = set()
 
     @callback
     def _add_packs() -> None:
         new = []
-        for pack in manager.data.get("expansion") or []:
+        for pack in source.data.get("expansion") or []:
             serial = str(pack["serial"])
             if serial not in known:
                 known.add(serial)
-                new.append(ExpansionBatterySensor(manager, entry.title, serial, pack["seq"]))
+                new.append(ExpansionBatterySensor(source, serial, pack["seq"]))
         if new:
             async_add_entities(new)
 
-    entry.async_on_unload(manager.add_listener(_add_packs))
+    entry.async_on_unload(source.add_listener(_add_packs))
 
 
 class DjiSensor(DjiPowerEntity, SensorEntity):
@@ -168,10 +170,9 @@ class DjiSensor(DjiPowerEntity, SensorEntity):
 class ConnectionStatusSensor(DjiPowerEntity, SensorEntity):
     """Explains why the station is (not) reachable; always available."""
 
-    def __init__(self, manager: StationManager, title: str) -> None:
+    def __init__(self, source) -> None:
         super().__init__(
-            manager,
-            title,
+            source,
             SensorEntityDescription(
                 key="connection_status",
                 name="État de la connexion",
@@ -192,10 +193,9 @@ class ConnectionStatusSensor(DjiPowerEntity, SensorEntity):
 
 
 class ExpansionBatterySensor(DjiPowerEntity, SensorEntity):
-    def __init__(self, manager: StationManager, title: str, serial: str, seq) -> None:
+    def __init__(self, source, serial: str, seq) -> None:
         super().__init__(
-            manager,
-            title,
+            source,
             SensorEntityDescription(
                 key=f"expansion_{serial}_battery",
                 name=f"Batterie d'extension {seq}",

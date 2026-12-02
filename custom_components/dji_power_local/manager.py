@@ -8,6 +8,7 @@ import logging
 
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH
 
 from .const import AUTH_FAILURE_DELAY, RECONNECT_DELAY, REFRESH_INTERVAL
 from .station import AuthError, DjiPowerStation, StationError
@@ -20,10 +21,19 @@ class StationManager:
     """Connection loop for one config entry."""
 
     def __init__(
-        self, hass: HomeAssistant, address: str, pair_key: str, model_code: int
+        self,
+        hass: HomeAssistant,
+        address: str,
+        pair_key: str,
+        model_code: int,
+        name: str = "DJI Power",
     ) -> None:
         self.hass = hass
         self.address = address
+        self.name = name
+        self.unique_key = address
+        self.serial: str | None = None
+        self.connections = {(CONNECTION_BLUETOOTH, address)}
         self.pair_key = pair_key
         self.model_code = model_code
         self.station: DjiPowerStation | None = None
@@ -32,6 +42,10 @@ class StationManager:
         self._task: asyncio.Task | None = None
         self._unsubs: list[Callable[[], None]] = []
         self.last_error: str | None = None
+
+    @property
+    def sources(self) -> list[StationManager]:
+        return [self]
 
     @property
     def model_name(self) -> str:

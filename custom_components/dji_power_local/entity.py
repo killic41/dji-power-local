@@ -1,33 +1,32 @@
-"""Base entity."""
+"""Base entity, shared by Bluetooth stations and cloud stations."""
 
 from __future__ import annotations
 
-from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
+from typing import Any
+
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity, EntityDescription
 
 from .const import DOMAIN
-from .manager import StationManager
 
 
 class DjiPowerEntity(Entity):
-    """Entity fed by a StationManager push."""
+    """Entity fed by a source (StationManager or CloudStation) push."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
 
-    def __init__(
-        self, manager: StationManager, title: str, description: EntityDescription
-    ) -> None:
-        self.manager = manager
+    def __init__(self, source: Any, description: EntityDescription) -> None:
+        self.manager = source
         self.entity_description = description
-        self._attr_unique_id = f"{manager.address}_{description.key}"
+        self._attr_unique_id = f"{source.unique_key}_{description.key}"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, manager.address)},
-            connections={(CONNECTION_BLUETOOTH, manager.address)},
-            name=title,
+            identifiers={(DOMAIN, source.unique_key)},
+            connections=source.connections,
+            name=source.name,
             manufacturer="DJI",
-            model=manager.model_name,
-            sw_version=manager.data.get("firmware"),
+            model=source.model_name,
+            serial_number=source.serial,
         )
 
     @property

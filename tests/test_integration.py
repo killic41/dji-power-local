@@ -147,7 +147,11 @@ async def test_user_flow_reuses_legacy_key(hass: HomeAssistant) -> None:
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": config_entries.SOURCE_USER}
         )
-    assert result["type"] is FlowResultType.FORM and result["step_id"] == "user"
+        assert result["type"] is FlowResultType.MENU and result["step_id"] == "user"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "ble"}
+        )
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "ble"
 
     with patch(
         "custom_components.dji_power_local.config_flow.bluetooth.async_discovered_service_info",
