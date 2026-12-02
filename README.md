@@ -31,8 +31,8 @@ cloud) et [sleikang/dji_power_ble](https://github.com/sleikang/dji_power_ble).
 | Température batterie | ✓ | ✓ |
 | En charge, Sortie AC activée | ✓ | ✓ |
 | Batteries d'extension | ✓ | — |
-| Diagnostic : firmware, limite de charge | ✓ | ✓ |
-| Diagnostic : cycles, capacité, limite de décharge, cloud DJI, maintenance | ✓ | — |
+| Diagnostic : firmware, limites de charge et de décharge, cycles, capacité | ✓ | ✓ |
+| Diagnostic : cloud DJI, charge de maintenance | ✓ | — |
 | **État de la connexion** (dit pourquoi une station est injoignable) | ✓ | ✓ |
 | Connectée (on/off, pour les cartes et automatisations) | ✓ | ✓ |
 | **Commandes** : interrupteurs des sorties (AC, DC, USB), lampe, veille de l'écran, de la station et de la sortie AC | — | ✓ |

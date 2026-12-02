@@ -453,6 +453,10 @@ def parse_state(host: dict) -> dict[str, object]:
             out["firmware"] = info["firm_ver"]
         if info.get("wireless_firm_ver"):
             out["wireless_firmware"] = info["wireless_firm_ver"]
+        if isinstance(info.get("cycle_cnt"), int):
+            out["cycle_count"] = info["cycle_cnt"]
+        if info.get("capacity"):
+            out["capacity_wh"] = info["capacity"]
     if isinstance(switches := section("power_sw"), list):
         for row in switches:
             if not isinstance(row, dict):
@@ -469,8 +473,13 @@ def parse_state(host: dict) -> dict[str, object]:
             if field in display:
                 out[field] = display[field]
     if isinstance(limits := section("charge_limit"), dict):
-        if "chg_up" in limits:
+        # *_low / *_up are the allowed range, *_v the value set by the user.
+        if "chg_v" in limits:
+            out["charge_limit"] = limits["chg_v"]
+        elif "chg_up" in limits:
             out["charge_limit"] = limits["chg_up"]
+        if "dchg_v" in limits:
+            out["discharge_limit"] = limits["dchg_v"]
     return out
 
 

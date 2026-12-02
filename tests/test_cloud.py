@@ -100,7 +100,9 @@ def test_parse_state():
 
 
 SETTINGS = {
-    "base_info": {"data": {"firm_ver": "01.00.1500"}},
+    "base_info": {"data": {"firm_ver": "01.00.1500", "cycle_cnt": 33, "capacity": 2048}},
+    "charge_limit": {"data": {"chg_low": 70, "chg_up": 100, "chg_v": 90,
+                              "dchg_low": 0, "dchg_up": 15, "dchg_v": 10}},
     "power_sw": {"data": [
         {"type": 2, "seq": 1, "sw": 1},
         {"type": 4, "seq": 1, "sw": 2},
@@ -132,6 +134,8 @@ def test_ports_and_setters():
     assert c.has_lamp(SETTINGS) and not c.has_lamp(NO_LAMP) and not c.has_lamp({})
     assert c.display_fields(SETTINGS) == ["screen_off_time", "standby_time"]
     assert state["screen_off_time"] == 300
+    assert (state["cycle_count"], state["capacity_wh"]) == (33, 2048)
+    assert (state["charge_limit"], state["discharge_limit"]) == (90, 10)
 
 
 def test_topics():
@@ -162,7 +166,7 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
     from homeassistant.helpers import entity_registry as er
     registry = er.async_get(hass)
     orphan = registry.async_get_or_create(
-        "sensor", DOMAIN, f"{SN}_cycle_count", config_entry=entry
+        "sensor", DOMAIN, f"{SN}_solar_input_w", config_entry=entry
     )
     base = "custom_components.dji_power_local.cloud_manager"
     import copy
@@ -193,6 +197,7 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
         assert hass.states.get("sensor.station_cloud_entree_solaire") is None
         assert hass.states.get("sensor.station_cloud_sortie_ac") is not None
         assert hass.states.get("sensor.station_cloud_temps_de_recharge") is not None
+        assert hass.states.get("sensor.station_cloud_entree_solaire") is None
 
         # Before MQTT is up, the station is unavailable but explains why.
         assert hass.states.get("sensor.station_cloud_batterie").state == "unavailable"

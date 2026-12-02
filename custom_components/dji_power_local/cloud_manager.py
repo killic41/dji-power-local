@@ -42,6 +42,7 @@ class CloudStation:
     base_keys = frozenset({
         "battery", "input_w", "output_w", "remaining_time_min", "recharge_time_min",
         "temperature", "charge_limit", "firmware", "charging", "ac_enabled",
+        "cycle_count", "capacity_wh", "discharge_limit",
         "connection_status", "connected",
         "ac_output_w", "dc_output_w", "usb_output_w", "ac_input_w", "sdc_input_w",
         *c.DISPLAY_OPTIONS,
