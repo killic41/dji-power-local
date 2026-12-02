@@ -49,6 +49,17 @@ PORT_NAMES = {1: "DC principale", 2: "AC", 3: "USB-A", 4: "USB-C", 5: "SDC",
 # settings.light.state: 1 = off, 2 = on (brightness pwm_v 10-100 %), 3 = SOS.
 LIGHT_OFF, LIGHT_ON, LIGHT_SOS = 1, 2, 3
 
+# settings.display, in seconds; 0 = never (options as in the DJI Home app,
+# per github.com/zuyan9/ha-dji-power-ble duml.py).
+_STANDBY = {"30 min": 1800, "1 h": 3600, "3 h": 10800, "5 h": 18000, "12 h": 43200,
+            "Jamais": 0}
+DISPLAY_OPTIONS = {
+    "screen_off_time": {"10 s": 10, "30 s": 30, "1 min": 60, "5 min": 300,
+                        "30 min": 1800, "Jamais": 0},
+    "standby_time": _STANDBY,
+    "ac_standby_time": _STANDBY,
+}
+
 
 class CloudError(Exception):
     """Network or unexpected answer from DJI."""
@@ -453,6 +464,10 @@ def parse_state(host: dict) -> dict[str, object]:
     if isinstance(light := section("light"), dict) and "state" in light:
         out["light_state"] = light["state"]
         out["light_pct"] = light.get("pwm_v")
+    if isinstance(display := section("display"), dict):
+        for field in DISPLAY_OPTIONS:
+            if field in display:
+                out[field] = display[field]
     if isinstance(limits := section("charge_limit"), dict):
         if "chg_up" in limits:
             out["charge_limit"] = limits["chg_up"]
@@ -492,3 +507,20 @@ def set_light(settings: dict, state: int, pct: int | None = None) -> None:
         light["pwm_v"] = max(int(light.get("pwm_low") or 10), min(100, int(pct)))
     elif state == LIGHT_ON and (light.get("pwm_v") or 0) < 10:
         light["pwm_v"] = 100
+
+
+def has_lamp(settings: dict) -> bool:
+    """Stations without a lamp still list ``light``, all zeros."""
+    light = (settings.get("light") or {}).get("data")
+    return isinstance(light, dict) and bool(light.get("pwm_up")) and bool(light.get("state"))
+
+
+def display_fields(settings: dict) -> list[str]:
+    display = (settings.get("display") or {}).get("data")
+    if not isinstance(display, dict):
+        return []
+    return [f for f in DISPLAY_OPTIONS if f in display]
+
+
+def set_display(settings: dict, field: str, seconds: int) -> None:
+    settings["display"]["data"][field] = seconds

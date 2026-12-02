@@ -106,8 +106,11 @@ SETTINGS = {
         {"type": 4, "seq": 1, "sw": 2},
         {"type": 4, "seq": 2, "sw": 1},
     ]},
-    "light": {"data": {"state": 1, "pwm_v": 0, "pwm_low": 10}},
+    "light": {"data": {"state": 1, "pwm_v": 0, "pwm_low": 10, "pwm_up": 100}},
+    "display": {"data": {"screen_off_time": 300, "standby_time": 0, "temp_unit": 1}},
 }
+# Stations without a lamp still list it, all zeros (captured on a Power 2000).
+NO_LAMP = {"light": {"data": {"pwm_low": 0, "pwm_up": 0, "pwm_v": 0, "state": 0}}}
 
 
 def test_ports_and_setters():
@@ -126,6 +129,9 @@ def test_ports_and_setters():
     assert s["light"]["data"]["pwm_v"] == 10
     state = c.parse_state(s)
     assert state["light_state"] == 2 and state["port_2_1"] is False
+    assert c.has_lamp(SETTINGS) and not c.has_lamp(NO_LAMP) and not c.has_lamp({})
+    assert c.display_fields(SETTINGS) == ["screen_off_time", "standby_time"]
+    assert state["screen_off_time"] == 300
 
 
 def test_topics():
@@ -229,7 +235,18 @@ async def test_cloud_entry_creates_stations_and_handles_mqtt(hass: HomeAssistant
             "light", "turn_on",
             {"entity_id": "light.station_cloud_lampe", "brightness": 128}, blocking=True,
         )
-        assert stored["light"]["data"] == {"state": 2, "pwm_v": 50, "pwm_low": 10}
+        assert stored["light"]["data"]["state"] == 2 and stored["light"]["data"]["pwm_v"] == 50
+
+        # Standby timers.
+        assert hass.states.get("select.station_cloud_veille_de_l_ecran").state == "5 min"
+        assert hass.states.get("select.station_cloud_veille_de_la_station").state == "Jamais"
+        assert hass.states.get("select.station_cloud_veille_de_la_sortie_ac") is None
+        await hass.services.async_call(
+            "select", "select_option",
+            {"entity_id": "select.station_cloud_veille_de_l_ecran", "option": "30 s"},
+            blocking=True,
+        )
+        assert stored["display"]["data"]["screen_off_time"] == 30
 
         # A change the station ignores is reported as an error.
         from homeassistant.exceptions import HomeAssistantError
@@ -324,3 +341,28 @@ async def test_cloud_flow_with_pasted_token(hass: HomeAssistant) -> None:
         )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_TOKEN] == "EU_tok"
+
+
+async def test_cloud_station_without_lamp(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id="cloud_x",
+        data={CONF_MODE: MODE_CLOUD, CONF_EMAIL: EMAIL, CONF_TOKEN: "tok",
+              CONF_CLOUD_HOST: c.HOME_API_HOSTS[0]},
+    )
+    entry.add_to_hass(hass)
+    from homeassistant.helpers import entity_registry as er
+    registry = er.async_get(hass)
+    # v0.3.0 created a lamp for every station.
+    stale = registry.async_get_or_create("light", DOMAIN, f"{SN}_light", config_entry=entry)
+    base = "custom_components.dji_power_local.cloud_manager"
+    with (
+        patch.object(c.DjiCloud, "list_devices", AsyncMock(return_value=DEVICES)),
+        patch.object(c.DjiCloud, "get_settings", AsyncMock(return_value=NO_LAMP)),
+        patch(f"{base}.CloudAccountManager._mqtt_loop", AsyncMock()),
+        patch(f"{base}.CloudAccountManager._poll_loop", AsyncMock()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert registry.async_get(stale.entity_id) is None
+        assert not hass.states.async_entity_ids("light")
+        assert await hass.config_entries.async_unload(entry.entry_id)

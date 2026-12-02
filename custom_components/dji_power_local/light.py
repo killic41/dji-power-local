@@ -27,8 +27,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     for source in entry.runtime_data.sources:
-        light = (getattr(source, "settings", None) or {}).get("light")
-        if isinstance(light, dict) and isinstance(light.get("data"), dict):
+        if c.has_lamp(getattr(source, "settings", None) or {}):
             async_add_entities([StationLight(source)])
 
 

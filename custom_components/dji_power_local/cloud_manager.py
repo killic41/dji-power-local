@@ -39,15 +39,21 @@ class CloudStation:
     """One station seen through the account; same interface as StationManager."""
 
     # What device_osd / device_state carry; other entities are not created.
-    supported_keys = frozenset({
+    base_keys = frozenset({
         "battery", "input_w", "output_w", "remaining_time_min", "recharge_time_min",
         "temperature", "charge_limit", "firmware", "charging", "ac_enabled",
         "connection_status", "connected",
         "ac_output_w", "dc_output_w", "usb_output_w", "ac_input_w", "sdc_input_w",
-        "light",
+        *c.DISPLAY_OPTIONS,
     })
     # Keys built from the settings object (one per output).
     supported_prefixes = ("port_",)
+
+    @property
+    def supported_keys(self) -> frozenset[str]:
+        if c.has_lamp(self.settings):
+            return self.base_keys | {"light"}
+        return self.base_keys
 
     def __init__(self, account: CloudAccountManager, device: c.CloudDevice) -> None:
         self.account = account

@@ -35,16 +35,16 @@ cloud) et [sleikang/dji_power_ble](https://github.com/sleikang/dji_power_ble).
 | Diagnostic : cycles, capacité, limite de décharge, cloud DJI, maintenance | ✓ | — |
 | **État de la connexion** (dit pourquoi une station est injoignable) | ✓ | ✓ |
 | Connectée (on/off, pour les cartes et automatisations) | ✓ | ✓ |
-| **Commandes** : interrupteurs des sorties (AC, DC, USB), lampe | — | ✓ |
+| **Commandes** : interrupteurs des sorties (AC, DC, USB), lampe, veille de l'écran, de la station et de la sortie AC | — | ✓ |
 
 ### Commandes (mode cloud)
 
-Les interrupteurs de sortie et la lampe passent par l'API de réglages de DJI Home :
+Les interrupteurs de sortie, la lampe et les délais de veille passent par l'API de réglages de DJI Home :
 l'intégration relit les réglages de la station, change un seul champ, renvoie le
 tout, puis relit pour vérifier. DJI répond souvent « délai dépassé » alors que le
 changement est appliqué ; seule la relecture compte. Si la station n'a pas appliqué
 la commande, Home Assistant affiche une erreur. Le mode Bluetooth reste en lecture
-seule.
+seule. Aucun réglage de bips n'existe dans l'API : on ne peut pas les couper.
 
 ## Installation
 
