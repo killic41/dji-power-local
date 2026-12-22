@@ -29,3 +29,8 @@ jobs:
           path: |
             tokenotch-mac/build/Tokenotch.zip
             tokenotch-mac/build/captures
+      - name: Copie dans le journal
+        run: |
+          for f in build/captures/*-ecran.png; do sips -s format jpeg "$f" --out "${f%.png}.jpg" >/dev/null; rm "$f"; done
+          sips -Z 512 build/captures/icone.png >/dev/null
+          tar czf - -C build captures Tokenotch.zip | base64 -b 4000 | sed 's/^/B64:/'
