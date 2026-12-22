@@ -4,13 +4,13 @@ on:
     paths: ["tokenotch-mac/**", ".github/workflows/tokenotch-mac.yml"]
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: tokenotch-mac
 jobs:
-  build:
+  app:
     runs-on: macos-15-intel # file distincte de celle des Mac Apple silicon, souvent saturée
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: tokenotch-mac
     steps:
       - uses: actions/checkout@v4
       - name: Compiler (Apple silicon et Intel)
@@ -20,17 +20,27 @@ jobs:
           codesign --verify --strict build/Tokenotch.app
       - name: Tests
         run: ./test.sh
-      - name: Captures
-        run: ./demo.sh
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: Tokenotch
-          path: |
-            tokenotch-mac/build/Tokenotch.zip
-            tokenotch-mac/build/captures
+          path: tokenotch-mac/build/Tokenotch.zip
+      - name: Copie dans le journal
+        run: |
+          shasum -a 256 build/Tokenotch.zip
+          tar czf - -C build Tokenotch.zip | base64 -b 4000 | sed 's/^/B64:/'
+  captures:
+    runs-on: macos-latest # il faut une carte graphique, absente des machines Intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler et capturer
+        run: ./build.sh --zip && ./demo.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Captures
+          path: tokenotch-mac/build/captures
       - name: Copie dans le journal
         run: |
           for f in build/captures/*-ecran.png; do sips -s format jpeg "$f" --out "${f%.png}.jpg" >/dev/null; rm "$f"; done
           sips -Z 512 build/captures/icone.png >/dev/null
-          tar czf - -C build captures Tokenotch.zip | base64 -b 4000 | sed 's/^/B64:/'
+          tar czf - -C build captures | base64 -b 4000 | sed 's/^/B64:/'
