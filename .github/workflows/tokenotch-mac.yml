@@ -1,0 +1,31 @@
+name: Tokenotch Mac
+on:
+  push:
+    paths: ["tokenotch-mac/**", ".github/workflows/tokenotch-mac.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tokenotch-mac
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler (Apple silicon et Intel)
+        run: |
+          ./build.sh --zip
+          lipo build/Tokenotch.app/Contents/MacOS/Tokenotch -verify_arch arm64 x86_64
+          codesign --verify --strict build/Tokenotch.app
+      - name: Tests
+        run: ./test.sh
+      - name: Captures
+        run: ./demo.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Tokenotch
+          path: |
+            tokenotch-mac/build/Tokenotch.zip
+            tokenotch-mac/build/captures
